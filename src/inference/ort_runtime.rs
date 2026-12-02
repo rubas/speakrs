@@ -261,6 +261,8 @@ impl OrtRuntimeLoader {
             })
     }
 
+    // only the executable's directory and its parent: a program can start in a directory that
+    // someone else can write, and test binaries in target/*/deps still find a library in target/*
     fn candidate_paths(&self) -> Vec<PathBuf> {
         let mut candidates = Vec::new();
 
@@ -273,15 +275,7 @@ impl OrtRuntimeLoader {
             }
         }
 
-        if let Ok(cwd) = std::env::current_dir() {
-            candidates.push(cwd.join(self.library_name));
-            candidates.push(cwd.join("target/debug").join(self.library_name));
-            candidates.push(cwd.join("target/debug/deps").join(self.library_name));
-            candidates.push(cwd.join("target/release").join(self.library_name));
-            candidates.push(cwd.join("target/release/deps").join(self.library_name));
-        }
-
-        dedup_paths(candidates)
+        candidates
     }
 
     fn validate_library(&self, path: &Path) -> Result<(), DynamicRuntimeError> {
@@ -357,21 +351,6 @@ impl OrtRuntimeLoader {
 }
 
 #[cfg(all(
-    feature = "migraphx",
-    feature = "load-dynamic",
-    not(target_arch = "wasm32")
-))]
-fn dedup_paths(paths: Vec<PathBuf>) -> Vec<PathBuf> {
-    let mut unique = Vec::with_capacity(paths.len());
-    for path in paths {
-        if !unique.contains(&path) {
-            unique.push(path);
-        }
-    }
-    unique
-}
-
-#[cfg(all(
     test,
     feature = "migraphx",
     feature = "load-dynamic",
@@ -406,5 +385,15 @@ mod tests {
                 None => std::env::remove_var("ORT_DYLIB_PATH"),
             }
         }
+    }
+
+    #[test]
+    fn dynamic_runtime_is_not_loaded_from_the_working_directory() {
+        let loader = OrtRuntimeLoader::new();
+        let planted = std::env::current_dir()
+            .expect("the test has a working directory")
+            .join(loader.library_name);
+
+        assert!(!loader.candidate_paths().contains(&planted));
     }
 }
